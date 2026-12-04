@@ -312,15 +312,18 @@ async function countEntries(path: string): Promise<number> {
   return total
 }
 
-function track(target: string, total: number, report: (done: number) => void): () => void {
+export function track(target: string, total: number, report: (done: number) => void): () => void {
   let busy = false
+  let stopped = false
 
   const timer = setInterval(() => {
     if (busy) return
     busy = true
 
     void countEntries(target)
-      .then((done) => report(Math.min(done, total)))
+      .then((done) => {
+        if (!stopped) report(Math.min(done, total))
+      })
       .finally(() => {
         busy = false
       })
@@ -328,7 +331,10 @@ function track(target: string, total: number, report: (done: number) => void): (
 
   timer.unref()
 
-  return () => clearInterval(timer)
+  return () => {
+    stopped = true
+    clearInterval(timer)
+  }
 }
 
 async function hardlinkTree(

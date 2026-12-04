@@ -2,10 +2,11 @@ import assert from 'node:assert/strict'
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { test } from 'node:test'
+import { mock, test } from 'node:test'
+import { setTimeout as settle } from 'node:timers/promises'
 import { importLib } from '../helpers/tslib.mjs'
 
-const { placeFiles } = await importLib('provision')
+const { placeFiles, track } = await importLib('provision')
 
 const RECIPE = {
   worktreesDir: '.claude/worktrees',
@@ -82,6 +83,25 @@ test('a watcher is optional', async () => {
     const report = await placeFiles(root, worktree, RECIPE, AT, false)
     assert.deepEqual(report.linked, ['node_modules'])
   } finally {
+    rmSync(dir, { recursive: true, force: true })
+  }
+})
+
+test('a count still running when tracking stops is dropped, so a finished repair stays cleared', async () => {
+  const { dir, root } = fixture(2, 2)
+  mock.timers.enable({ apis: ['setInterval'] })
+
+  try {
+    const seen = []
+    const stop = track(join(root, 'node_modules'), 4, (done) => seen.push(done))
+
+    mock.timers.tick(400)
+    stop()
+    await settle(200)
+
+    assert.deepEqual(seen, [])
+  } finally {
+    mock.timers.reset()
     rmSync(dir, { recursive: true, force: true })
   }
 })
