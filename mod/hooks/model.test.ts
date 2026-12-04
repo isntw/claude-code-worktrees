@@ -234,7 +234,10 @@ test('a notice takes the status column, the worst first, and a merged worktree a
 
   const taken = worktree({ services: [service({ name: 'dev', port: 3000, state: 'stopped', taken: true })] })
   const holders = { '3000': { port: 3000, free: false, ours: [], foreign: [{ pid: 41231, name: 'node', cwd: '/elsewhere' }] } }
-  expect(rowStatus(taken, merged, holders)).toEqual({ text: ':3000 held by node', tone: 'warning' })
+  expect(rowStatus(taken, merged, holders)).toEqual({ text: 'held by node', tone: 'warning' })
+
+  const ours = worktree({ services: [service({ name: 'dev', port: 3000, state: 'stopped', taken: true, heldBy: { worktreeId: 'w2', worktree: 'mtech-7064', service: 'dev', same: true } })] })
+  expect(rowStatus(ours, {}, {})).toEqual({ text: 'dev stopped', tone: 'dim' })
 })
 
 test('the dot is filled for a live state and hollow for a stopped one', () => {

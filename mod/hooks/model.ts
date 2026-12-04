@@ -31,6 +31,8 @@ export const RULE =
 
 const DOT = { success: '#3fb27f', warning: '#d9a21b', error: '#e5534b' } as const
 
+export const HUE = { ...DOT, merged: '#a371f7', suggestion: '#58a6ff' } as const
+
 export function dot(colour: ReturnType<typeof tone>): string {
   const fill = colour === 'success' || colour === 'warning' || colour === 'error' ? DOT[colour] : null
   return fill
@@ -52,11 +54,8 @@ export function rowStatus(row: Worktree, pulls: Here['pulls'] = {}, holders: Her
 
   const main = mainService(row)
   const held = contest(row, holders)
-  if (main && held) {
-    const holder = holders[String(held.port)]
-    const who = main.heldBy?.worktree ?? holder?.foreign[0]?.name ?? holder?.ours[0]?.worktree ?? 'another process'
-    return { text: `:${held.port} held by ${who}`, tone: 'warning' }
-  }
+  const stray = held && !main?.heldBy ? holders[String(held.port)]?.foreign[0] : undefined
+  if (stray) return { text: `held by ${stray.name}`, tone: 'warning' }
 
   const live = row.services.some((service) => service.state === 'running' || service.state === 'starting')
   const pull = row.root ? undefined : pulls[row.id]

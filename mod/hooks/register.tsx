@@ -2,8 +2,8 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Holder, LogLine, Pull, Service, View, Worktree } from '../types'
-import { RULE, arrange, attention, clean, bornInSession, dot, fit, contest, mainService, owning, provision, rowStatus, statusText, summary, tone, touchedPathIn, uptime, word } from './model'
-import type { Contest } from './model'
+import { HUE, RULE, arrange, attention, clean, bornInSession, dot, fit, contest, mainService, owning, rowStatus, statusText, summary, tone, touchedPathIn, uptime, word } from './model'
+import type { Contest, RowStatus } from './model'
 
 const PANE = 'ccwt'
 const TICK_MS = 3000
@@ -377,64 +377,79 @@ export const register: Register = (on) => {
       const crashed = row.services.some((one) => one.state === 'crashed')
       return { kind: 'start' as const, label: crashed ? 'restart' : `start ${which}`, contest: null }
     }
-    const CURSOR = 2
-    const GAP = 3
-    const widest = Math.max(CURSOR + 'WORKTREE'.length, ...shown.rows.map((row) => CURSOR + row.name.length))
-    const stateColumn = Math.max('STATE'.length, ...shown.rows.map((row) => { const main = mainService(row); return main ? word(main).length : 'none'.length }))
-    const provisionColumn = Math.max('PROVISION'.length, ...shown.rows.map((row) => provision(row).text.length))
-    const portColumn = Math.max('PORT'.length, ...shown.rows.map((row) => String(mainService(row)?.port ?? '-').length))
-    const actionColumn = Math.max('ACTION'.length, 'starting...'.length + 3, ...shown.rows.map((row) => (verbOf(row)?.label.length ?? 0) + 3))
-    const DASHBOARD = 'dashboard'.length + GAP
-    const inner = e.props.bodyColumns - 4
-    const fixed = stateColumn + provisionColumn + portColumn + actionColumn + GAP * 4
-    const showDashboard = inner - fixed - DASHBOARD >= widest
-    const nameColumn = Math.max(CURSOR + 'WORKTREE'.length, Math.min(widest, inner - fixed - (showDashboard ? DASHBOARD : 0)))
+    const actionFor = (row: Worktree) => {
+      const verb = verbOf(row)
+      const status = rowStatus(row, current.pulls, current.holders)
+      const removes = status.fix === 'remove' && !working?.startsWith(`${row.id} `)
+      const repairs = !row.provisioned && !row.repairing && verb?.kind !== 'stop'
+      const label = repairs
+        ? working === `${row.id} repair` ? 'repairing...' : 'repair'
+        : working === `${row.id} run here` || working === `${row.id} start all`
+          ? 'starting...'
+          : working === `${row.id} stop all`
+            ? 'stopping...'
+            : (verb?.label ?? null)
+      const key = repairs ? 'p' : verb?.kind === 'stop' ? 'x' : verb?.label === 'restart' ? 'r' : 's'
+      const press = () =>
+        repairs || !verb
+          ? repair($, row.id)
+          : verb.contest
+            ? runHere($, row.id, verb.contest)
+            : verb.kind === 'start'
+              ? startAll($, row.id)
+              : stopAll($, row.id)
+      return { status, removes, label, key, press }
+    }
     const claimed = new Set<string>()
     const hotkey = (key: string) => {
       if (e.surface !== 'terminal' || claimed.has(key)) return undefined
       claimed.add(key)
       return key
     }
-
-    const alertRows = (list: typeof alerts) =>
-      list.length > 0 && (
-        <Box flexDirection="column" marginTop={1}>
-          {list.map((alert) => (
-            <Box key={alert.key} flexDirection="row" gap={2}>
-              <Text color={alert.tone}>
-                {e.surface !== 'terminal' ? '' : alert.tone === 'error' || alert.tone === 'warning' ? '! ' : '~ '}
-                {alert.text}
-              </Text>
-              {alert.action?.kind === 'repair' && (
-                <Button
-                  key={`${alert.key}-repair`}
-                  plain
-                  label={working === `${alert.worktreeId} repair` ? 'repairing...' : 'repair'}
-                  hotkey={hotkey('p')}
-                  onPress={() => repair($, alert.worktreeId)}
-                />
-              )}
-              {alert.link && <Link href={alert.link} label="open" />}
-            </Box>
-          ))}
-        </Box>
-      )
     const isTerminal = e.surface === 'terminal'
+    const isCells = e.surface === 'vscode'
+
+    const paintOf = (shade: RowStatus['tone']) =>
+      shade === 'dim' ? undefined : isCells ? HUE[shade] : shade === 'success' ? undefined : shade
 
     if (await read($, minimized)) {
-      const services = shown.rows.flatMap((row) => row.services)
-      const up = services.filter((one) => one.state === 'running').length
-      const crashed = services.filter((one) => one.state === 'crashed').length
-      const framed = isTerminal ? ({ borderStyle: 'round', borderDimColor: true, paddingX: 1 } as const) : {}
+      const here = shown.rows.find((row) => row.id === current.hereId) ?? shown.rows[0]!
+      const main = mainService(here)
+      const status = rowStatus(here, current.pulls, current.holders)
+      const paint = paintOf(status.tone)
+      const mark = main ? tone(main) : 'dim'
+      const isUp = main?.state === 'running' || main?.state === 'starting'
+      const others = shown.rows.filter((row) => row.id !== here.id)
+      const up = others.filter((row) => row.services.some((one) => one.state === 'running')).length
+      const crashed = others.filter((row) => row.services.some((one) => one.state === 'crashed')).length
+      const Svg = e.surface === 'terminal' ? null : $.ui.resolve(e).Svg
+      const pad = isTerminal
+        ? ({ borderStyle: 'round', borderDimColor: true, paddingX: 1 } as const)
+        : isCells ? ({ paddingX: 'sm', paddingY: 0.5 } as const) : ({ paddingX: 'sm' } as const)
       return (
         <Box flexDirection="column">
-          <Box flexDirection="row" {...framed} justifyContent="space-between">
-            <Box flexDirection="row" gap={2}>
-              <Text dimColor>ccwt . {current.projectName}</Text>
-              <Text dimColor>{shown.rows.length === 1 ? '1 worktree' : `${shown.rows.length} worktrees`}</Text>
-              {up > 0 && <Text color="success">{up} up</Text>}
-              {crashed > 0 && <Text color="error">{crashed} crashed</Text>}
-              {alerts.length > 0 && <Text color="warning">{alerts.length === 1 ? '1 alert' : `${alerts.length} alerts`}</Text>}
+          <Box flexDirection="row" alignItems="center" justifyContent="space-between" {...pad}>
+            <Box flexDirection="row" alignItems="center" gap={isTerminal ? 2 : 'md'} flexShrink={1} minWidth={0}>
+              {Svg ? (
+                <Svg source={dot(mark)} alt={main ? word(main) : 'no services'} width={8} height={8} />
+              ) : (
+                <Text color={mark === 'dim' ? undefined : mark} dimColor={mark === 'dim'}>
+                  {isUp ? '*' : 'o'}
+                </Text>
+              )}
+              <Text mono bold={isTerminal ? true : undefined} weight={isTerminal ? undefined : 'semibold'} wrap="truncate">
+                {isTerminal ? fit(here.name, 32) : here.name}
+              </Text>
+              <Text color={paint} dimColor={!paint}>
+                {status.text}
+              </Text>
+              {main && main.port !== null && <Link href={address(main)} label={`:${main.port}`} />}
+              {others.length > 0 && <Text dimColor>+{others.length} more</Text>}
+              {up > 0 && <Text color={isCells ? HUE.success : 'success'}>{up} up</Text>}
+              {crashed > 0 && <Text color={isCells ? HUE.error : 'error'}>{crashed} crashed</Text>}
+              {alerts.length > 0 && (
+                <Text color={isCells ? HUE.warning : 'warning'}>{alerts.length === 1 ? '1 alert' : `${alerts.length} alerts`}</Text>
+              )}
               <Button
                 key="restore"
                 plain
@@ -457,26 +472,17 @@ export const register: Register = (on) => {
       const crashedHere = selected.services.find((one) => one.state === 'crashed')
       return (
         <Box flexDirection="column">
-          <Box flexDirection="column">
+          <Box flexDirection="column" paddingY={isCells ? 0.5 : undefined}>
             {shown.rows.map((row) => {
               const main = mainService(row)
-              const status = rowStatus(row, current.pulls, current.holders)
-              const verb = verbOf(row)
-              const removes = status.fix === 'remove' && !working?.startsWith(`${row.id} `)
-              const repairs = !row.provisioned && !row.repairing && verb?.kind !== 'stop'
+              const { status, removes, label, press } = actionFor(row)
               const isUp = main?.state === 'running' || main?.state === 'starting'
-              const isLoud = status.tone !== 'dim' && status.tone !== 'success'
-              const label = repairs
-                ? working === `${row.id} repair` ? 'Repairing...' : 'Repair'
-                : working === `${row.id} run here` || working === `${row.id} start all`
-                  ? 'Starting...'
-                  : working === `${row.id} stop all`
-                    ? 'Stopping...'
-                    : verb && verb.label[0]!.toUpperCase() + verb.label.slice(1)
+              const paint = paintOf(status.tone)
               return (
                 <Box
                   key={`row-${row.id}`}
                   flexDirection="row"
+                  flexWrap="nowrap"
                   alignItems="center"
                   gap="md"
                   paddingX="sm"
@@ -486,46 +492,41 @@ export const register: Register = (on) => {
                   backgroundColor={row.id === current.hereId ? '#8080801f' : undefined}
                 >
                   <Svg source={dot(main ? tone(main) : 'dim')} alt={main ? word(main) : 'no services'} width={8} height={8} />
-                  <Box flexGrow={1} minWidth={0}>
+                  <Box flexGrow={1} minWidth={0} overflow="hidden">
                     <Text mono weight={isUp ? 'semibold' : undefined} dimColor={!isUp} wrap="truncate">
                       {row.name}
                     </Text>
                   </Box>
-                  <Box flexShrink={1} minWidth={0}>
-                    <Text color={isLoud ? status.tone : undefined} dimColor={!isLoud} wrap="truncate">
+                  <Box flexShrink={1} minWidth={0} overflow="hidden">
+                    <Text color={paint} dimColor={!paint} wrap="truncate">
                       {status.text}
                     </Text>
                   </Box>
-                  <Box width={7}>
+                  <Box width={7} flexShrink={0}>
                     {main && main.port !== null ? <Link href={address(main)} label={`:${main.port}`} /> : <Text dimColor>-</Text>}
                   </Box>
-                  <Box width={12} flexShrink={0} flexDirection="column" alignItems="flex-end">
+                  <Box width={12} flexShrink={0} flexDirection="row" justifyContent="flex-end">
                     {removes ? (
                       <Link href={`${current.dashboard}?worktree=${encodeURIComponent(row.id)}`} label="Remove..." />
                     ) : label && (
-                      <Button
-                        key={`act-${row.id}`}
-                        label={label}
-                        onPress={() =>
-                          repairs || !verb
-                            ? repair($, row.id)
-                            : verb.contest
-                              ? runHere($, row.id, verb.contest)
-                              : verb.kind === 'start'
-                                ? startAll($, row.id)
-                                : stopAll($, row.id)
-                        }
-                      />
+                      <Button key={`act-${row.id}`} label={label[0]!.toUpperCase() + label.slice(1)} onPress={press} />
                     )}
                   </Box>
                 </Box>
               )
             })}
           </Box>
-          <Box marginTop="sm" marginBottom="sm">
+          <Box marginTop="sm" marginBottom={isCells ? 0.5 : 'sm'}>
             <Svg source={RULE} alt="" height={1} />
           </Box>
-          <Box flexDirection="row" alignItems="center" justifyContent="space-between" paddingRight="sm">
+          <Box
+            flexDirection="row"
+            alignItems="center"
+            justifyContent="space-between"
+            paddingLeft={isCells ? 'sm' : undefined}
+            paddingRight="sm"
+            paddingBottom={isCells ? 0.5 : undefined}
+          >
             <Box flexDirection="row" gap="sm">
               <Button key="details" plain dimColor label="Details" hotkey={hotkey('d')} onPress={() => openPane($, selected.id)} />
               {crashedHere && (
@@ -550,111 +551,94 @@ export const register: Register = (on) => {
       )
     }
 
+    const MARK = 4
+    const GAP = 2
+    const inner = e.props.bodyColumns - 5
+    const acts = new Map(shown.rows.map((row) => [row.id, actionFor(row)] as const))
+    const statusColumn = Math.min(28, Math.max(...[...acts.values()].map((act) => act.status.text.length)))
+    const portColumn = Math.max(1, ...shown.rows.map((row) => { const port = mainService(row)?.port; return port == null ? 1 : `:${port}`.length }))
+    const actionColumn = 3 + Math.max('starting...'.length, ...[...acts.values()].map((act) => (act.removes ? 'remove...'.length : (act.label?.length ?? 0))))
+    const widest = Math.max(...shown.rows.map((row) => row.name.length))
+    const nameColumn = Math.max(8, Math.min(widest, inner - MARK - statusColumn - portColumn - actionColumn - GAP * 3))
+
     return (
       <Box flexDirection="column">
         <Box flexDirection="column" borderStyle="round" borderDimColor paddingX={1}>
-          <Box flexDirection="row" gap={GAP}>
-            <Box width={nameColumn} flexShrink={0}>
-              <Text dimColor>{'  '}WORKTREE</Text>
-            </Box>
-            <Box width={stateColumn} flexShrink={0}>
-              <Text dimColor>STATE</Text>
-            </Box>
-            <Box width={provisionColumn} flexShrink={0}>
-              <Text dimColor>PROVISION</Text>
-            </Box>
-            <Box width={portColumn} flexShrink={0}>
-              <Text dimColor>PORT</Text>
-            </Box>
-            <Box width={actionColumn} flexShrink={0}>
-              <Text dimColor>ACTION</Text>
-            </Box>
-            {showDashboard && (
-              <Box flexGrow={1} justifyContent="flex-end">
-                <Link href={current.dashboard} label="dashboard" />
-              </Box>
-            )}
-          </Box>
           {shown.rows.map((row) => {
-            const verb = verbOf(row)
             const main = mainService(row)
-            const colour = main ? tone(main) : 'dim'
-            const files = provision(row)
+            const { status, removes, label, key, press } = acts.get(row.id)!
             const isSelected = row.id === selected.id
+            const isUp = main?.state === 'running' || main?.state === 'starting'
+            const mark = main ? tone(main) : 'dim'
+            const loud = paintOf(status.tone)
             return (
               <Box key={`row-${row.id}`} flexDirection="row" gap={GAP}>
-                <Box width={nameColumn} flexShrink={0}>
-                  <Text bold={isSelected} dimColor={!isSelected} wrap="truncate">
-                    {isSelected ? '> ' : '  '}
-                    {fit(row.name, nameColumn - CURSOR)}
+                <Box width={MARK + nameColumn} flexShrink={0} flexDirection="row">
+                  <Text bold>{isSelected ? '> ' : '  '}</Text>
+                  <Text color={mark === 'dim' ? undefined : mark} dimColor={mark === 'dim'}>
+                    {isUp ? '* ' : 'o '}
+                  </Text>
+                  <Text bold={isSelected} dimColor={!isSelected && !isUp} wrap="truncate">
+                    {fit(row.name, nameColumn)}
                   </Text>
                 </Box>
-                <Box width={stateColumn} flexShrink={0}>
-                  <Text color={colour === 'dim' ? undefined : colour} dimColor={colour === 'dim'}>
-                    {main ? word(main) : 'none'}
-                  </Text>
-                </Box>
-                <Box width={provisionColumn} flexShrink={0}>
-                  <Text color={files.tone === 'dim' ? undefined : files.tone} dimColor={files.tone === 'dim'}>
-                    {files.text}
+                <Box width={statusColumn} flexShrink={0}>
+                  <Text color={loud} dimColor={!loud} wrap="truncate">
+                    {fit(status.text, statusColumn)}
                   </Text>
                 </Box>
                 <Box width={portColumn} flexShrink={0}>
-                  {main && main.port !== null ? (
-                    <Link href={main.url ?? `http://localhost:${main.port}`} label={String(main.port)} />
-                  ) : (
-                    <Text dimColor>-</Text>
-                  )}
+                  {main && main.port !== null ? <Link href={address(main)} label={`:${main.port}`} /> : <Text dimColor>-</Text>}
                 </Box>
                 <Box width={actionColumn} flexShrink={0}>
-                  {verb && (
-                    <Button
-                      key={`act-${row.id}`}
-                      plain
-                      autoFocus={isSelected ? true : undefined}
-                      label={
-                        working === `${row.id} run here` || working === `${row.id} start all`
-                          ? 'starting...'
-                          : working === `${row.id} stop all`
-                            ? 'stopping...'
-                            : verb.label
-                      }
-                      hotkey={isSelected ? hotkey(verb.kind === 'stop' ? 'x' : verb.label === 'restart' ? 'r' : 's') : undefined}
-                      onPress={() =>
-                        verb.contest ? runHere($, row.id, verb.contest) : verb.kind === 'start' ? startAll($, row.id) : stopAll($, row.id)
-                      }
-                    />
+                  {removes ? (
+                    <Link href={`${current.dashboard}?worktree=${encodeURIComponent(row.id)}`} label="remove..." />
+                  ) : (
+                    label && (
+                      <Button
+                        key={`act-${row.id}`}
+                        plain
+                        dimColor={!isSelected}
+                        autoFocus={isSelected ? true : undefined}
+                        label={label}
+                        hotkey={isSelected ? hotkey(key) : undefined}
+                        onPress={press}
+                      />
+                    )
                   )}
                 </Box>
               </Box>
             )
           })}
-          <Box flexDirection="row" gap={2}>
-            <Button key="details" plain dimColor label="details" hotkey={hotkey('d')} onPress={() => openPane($, selected.id)} />
-            {selected.services.some((one) => one.state === 'crashed') && (
-              <Button
-                key="logs"
-                plain
-                dimColor
-                label="logs"
-                hotkey={hotkey('l')}
-                onPress={() => openPane($, selected.id, selected.services.find((one) => one.state === 'crashed')?.name)}
-              />
-            )}
-            {current.others.length > 0 && (
-              <Button
-                key="scope"
-                plain
-                dimColor
-                label={isAll ? 'session' : `all ${total}`}
-                hotkey={hotkey('a')}
-                onPress={() => update($, everything, (was) => !was)}
-              />
-            )}
-            <Button key="minimize" plain dimColor label="minimize" hotkey={hotkey('m')} onPress={() => update($, minimized, () => true)} />
-            {many && <Text dimColor>up/down . enter</Text>}
+          <Text dimColor>{'-'.repeat(Math.max(0, inner))}</Text>
+          <Box flexDirection="row" justifyContent="space-between" width={inner}>
+            <Box flexDirection="row" gap={2}>
+              <Button key="details" plain dimColor label="details" hotkey={hotkey('d')} onPress={() => openPane($, selected.id)} />
+              {selected.services.some((one) => one.state === 'crashed') && (
+                <Button
+                  key="logs"
+                  plain
+                  dimColor
+                  label="logs"
+                  hotkey={hotkey('l')}
+                  onPress={() => openPane($, selected.id, selected.services.find((one) => one.state === 'crashed')?.name)}
+                />
+              )}
+              {current.others.length > 0 && (
+                <Button
+                  key="scope"
+                  plain
+                  dimColor
+                  label={isAll ? 'session' : `all ${total}`}
+                  hotkey={hotkey('a')}
+                  onPress={() => update($, everything, (was) => !was)}
+                />
+              )}
+              <Button key="minimize" plain dimColor label="minimize" hotkey={hotkey('m')} onPress={() => update($, minimized, () => true)} />
+              {many && <Text dimColor>up/down . enter</Text>}
+            </Box>
+            <Link href={current.dashboard} label="dashboard" />
           </Box>
-          {alertRows(alerts)}
         </Box>
         {below}
       </Box>

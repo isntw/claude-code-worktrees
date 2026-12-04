@@ -45,16 +45,38 @@ const BAND = {
   props: { hasSurvey: false, isCollapsed: false, isWorking: false, maxRows: 20, bodyColumns: 100, scroll: { offset: 0, bodyRows: 20 }, view: {} },
 } as const
 
-test('the band draws on every surface, a merged worktree at rest offering removal off the terminal', async ($, on) => {
+test('the band draws on every surface, a merged worktree at rest offering removal', async ($, on) => {
   on('state.get', (_, e) => ({ value: e.key === 'view' ? { value: VIEW, version: 1 } : { value: undefined, version: 0 } }))
 
   for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
     const ui = await $.ui.mount({ ...BAND, surface })
     expect((await ui.find({ type: 'Text', text: /claude-code-worktrees/ }))?.text).toContain('claude-code-worktrees')
-    if (surface !== 'terminal') {
-      expect((await ui.find({ type: 'Text', text: /PR #78 merged/ }))?.text).toBe('PR #78 merged')
-      expect(await ui.find({ type: 'Link', text: 'Remove...' })).toBeDefined()
-    }
+    expect((await ui.find({ type: 'Text', text: /PR #78 merged/ }))?.text).toBe('PR #78 merged')
+    expect(await ui.find({ type: 'Link', text: /^remove\.\.\.$/i })).toBeDefined()
+    expect(await ui.find({ type: 'Text', text: /WORKTREE/ })).toBeUndefined()
+    await ui.unmount()
+  }
+})
+
+test('on VS Code a long name reaches the drawing whole, for the surface to cut', async ($, on) => {
+  const long = { ...VIEW, rows: [row({ name: 'kape-5348-express-security-auth-redirect-and-more' }), ...VIEW.rows.slice(1)] }
+  on('state.get', (_, e) => ({ value: e.key === 'view' ? { value: long, version: 1 } : { value: undefined, version: 0 } }))
+
+  const ui = await $.ui.mount({ ...BAND, surface: 'vscode', props: { ...BAND.props, bodyColumns: 70 } })
+  expect((await ui.find({ type: 'Text', text: /^kape-/ }))?.text).toBe('kape-5348-express-security-auth-redirect-and-more')
+  await ui.unmount()
+})
+
+test('the minimized bar leads with the session worktree and its port, on every surface', async ($, on) => {
+  on('state.get', (_, e) => ({
+    value: e.key === 'view' ? { value: VIEW, version: 1 } : e.key === 'minimized' ? { value: true, version: 1 } : { value: undefined, version: 0 },
+  }))
+
+  for (const surface of ['terminal', 'desktop', 'vscode', 'mobile'] as const) {
+    const ui = await $.ui.mount({ ...BAND, surface })
+    expect((await ui.find({ type: 'Text', text: /^claude-code-worktrees$/ }))?.text).toBe('claude-code-worktrees')
+    expect((await ui.find({ type: 'Link', text: ':5249' }))?.text).toBe(':5249')
+    expect((await ui.find({ type: 'Text', text: /more/ }))?.text).toBe('+1 more')
     await ui.unmount()
   }
 })
