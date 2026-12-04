@@ -219,6 +219,24 @@ test('the desktop row says missing files first, then the main service', () => {
   expect(rowStatus(worktree({ services: [dev], repairing: { label: 'node_modules', done: 3718, total: 3740 } }))).toEqual({ text: 'repairing 3718/3740', tone: 'warning' })
 })
 
+test('a notice takes the status column, the worst first, and a merged worktree at rest offers removal', () => {
+  const dev = service({ name: 'dev', port: 3000 })
+  const stopped = service({ name: 'dev', port: 3000, state: 'stopped' })
+  const merged = { w1: { number: 78, title: 't', url: 'https://x/78', state: 'merged' as const } }
+  const open = { w1: { number: 62, title: 't', url: 'https://x/62', state: 'open' as const } }
+
+  expect(rowStatus(worktree({ services: [stopped] }), merged)).toEqual({ text: 'PR #78 merged', tone: 'merged', fix: 'remove' })
+  expect(rowStatus(worktree({ services: [dev] }), merged)).toEqual({ text: 'PR #78 merged', tone: 'merged' })
+  expect(rowStatus(worktree({ services: [dev] }), open)).toEqual({ text: 'dev up', tone: 'success' })
+  expect(rowStatus(worktree({ services: [stopped] }), open)).toEqual({ text: 'PR #62 open', tone: 'suggestion' })
+  expect(rowStatus(worktree({ services: [service({ name: 'api', state: 'crashed' })] }), merged)).toEqual({ text: 'api crashed', tone: 'error' })
+  expect(rowStatus(worktree({ root: true, services: [stopped] }), merged)).toEqual({ text: 'dev stopped', tone: 'dim' })
+
+  const taken = worktree({ services: [service({ name: 'dev', port: 3000, state: 'stopped', taken: true })] })
+  const holders = { '3000': { port: 3000, free: false, ours: [], foreign: [{ pid: 41231, name: 'node', cwd: '/elsewhere' }] } }
+  expect(rowStatus(taken, merged, holders)).toEqual({ text: ':3000 held by node', tone: 'warning' })
+})
+
 test('the dot is filled for a live state and hollow for a stopped one', () => {
   expect(dot(tone(service({})))).toContain('fill="#3fb27f"')
   expect(dot(tone(service({ state: 'stopped' })))).toContain('fill="none"')

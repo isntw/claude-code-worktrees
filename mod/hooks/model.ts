@@ -35,10 +35,31 @@ export function dot(colour: ReturnType<typeof tone>): string {
     : '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><circle cx="4" cy="4" r="3.25" fill="none" stroke="#8a8a85" stroke-width="1.5"/></svg>'
 }
 
-export function rowStatus(row: Worktree): { text: string; tone: Tone | 'dim' | 'success' } {
+export type RowStatus = { text: string; tone: Tone | 'dim' | 'success'; fix?: 'remove' }
+
+export function rowStatus(row: Worktree, pulls: Here['pulls'] = {}, holders: Here['holders'] = {}): RowStatus {
   if (row.repairing) return { text: `repairing ${row.repairing.done}/${row.repairing.total}`, tone: 'warning' }
   if (!row.provisioned) return { text: 'files missing', tone: 'warning' }
+
+  const crashed = row.services.find((service) => service.state === 'crashed')
+  if (crashed) return { text: `${crashed.name} crashed`, tone: 'error' }
+
+  const issue = row.issues.find((one) => one.severity === 'error')
+  if (issue) return { text: issue.message, tone: 'error' }
+
   const main = mainService(row)
+  const held = contest(row, holders)
+  if (main && held) {
+    const holder = holders[String(held.port)]
+    const who = main.heldBy?.worktree ?? holder?.foreign[0]?.name ?? holder?.ours[0]?.worktree ?? 'another process'
+    return { text: `:${held.port} held by ${who}`, tone: 'warning' }
+  }
+
+  const live = row.services.some((service) => service.state === 'running' || service.state === 'starting')
+  const pull = row.root ? undefined : pulls[row.id]
+  if (pull?.state === 'merged') return { text: `PR #${pull.number} merged`, tone: 'merged', ...(live ? {} : { fix: 'remove' as const }) }
+  if (!live && (pull?.state === 'open' || pull?.state === 'draft')) return { text: `PR #${pull.number} ${pull.state}`, tone: 'suggestion' }
+
   if (!main) return { text: 'no services', tone: 'dim' }
   return { text: `${main.name} ${word(main)}`, tone: tone(main) }
 }

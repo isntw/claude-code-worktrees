@@ -457,14 +457,15 @@ export const register: Register = (on) => {
       const crashedHere = selected.services.find((one) => one.state === 'crashed')
       return (
         <Box flexDirection="column">
-          <Box flexDirection="column" gap="sm">
+          <Box flexDirection="column" gap="xs">
             {shown.rows.map((row) => {
               const main = mainService(row)
-              const status = rowStatus(row)
+              const status = rowStatus(row, current.pulls, current.holders)
               const verb = verbOf(row)
+              const removes = status.fix === 'remove' && !working?.startsWith(`${row.id} `)
               const repairs = !row.provisioned && !row.repairing && verb?.kind !== 'stop'
               const isUp = main?.state === 'running' || main?.state === 'starting'
-              const isLoud = status.tone === 'error' || status.tone === 'warning'
+              const isLoud = status.tone !== 'dim' && status.tone !== 'success'
               const label = repairs
                 ? working === `${row.id} repair` ? 'Repairing...' : 'Repair'
                 : working === `${row.id} run here` || working === `${row.id} start all`
@@ -473,21 +474,33 @@ export const register: Register = (on) => {
                     ? 'Stopping...'
                     : verb && verb.label[0]!.toUpperCase() + verb.label.slice(1)
               return (
-                <Box key={`row-${row.id}`} flexDirection="row" alignItems="center" gap="md">
+                <Box
+                  key={`row-${row.id}`}
+                  flexDirection="row"
+                  alignItems="center"
+                  gap="md"
+                  paddingX="sm"
+                  paddingY="xs"
+                  backgroundColor={row.id === current.hereId ? '#8080801f' : undefined}
+                >
                   <Svg source={dot(main ? tone(main) : 'dim')} alt={main ? word(main) : 'no services'} width={8} height={8} />
                   <Box flexGrow={1} minWidth={0}>
                     <Text mono weight={isUp ? 'semibold' : undefined} dimColor={!isUp} wrap="truncate">
                       {row.name}
                     </Text>
                   </Box>
-                  <Text color={isLoud ? (status.tone as 'error' | 'warning') : undefined} dimColor={!isLoud}>
-                    {status.text}
-                  </Text>
+                  <Box flexShrink={1} minWidth={0}>
+                    <Text color={isLoud ? status.tone : undefined} dimColor={!isLoud} wrap="truncate">
+                      {status.text}
+                    </Text>
+                  </Box>
                   <Box width={7}>
                     {main && main.port !== null ? <Link href={address(main)} label={`:${main.port}`} /> : <Text dimColor>-</Text>}
                   </Box>
-                  <Box width={12} flexShrink={0} flexDirection="column" alignItems="stretch">
-                    {label && (
+                  <Box width={12} flexShrink={0} flexDirection="column" alignItems={removes ? 'center' : 'stretch'}>
+                    {removes ? (
+                      <Link href={`${current.dashboard}?worktree=${encodeURIComponent(row.id)}`} label="Remove..." />
+                    ) : label && (
                       <Button
                         key={`act-${row.id}`}
                         label={label}
@@ -507,8 +520,8 @@ export const register: Register = (on) => {
               )
             })}
           </Box>
-          {alertRows(alerts.filter((alert) => !alert.key.endsWith('-unprovisioned') && !alert.key.endsWith('-repairing')))}
-          <Box flexDirection="row" alignItems="center" justifyContent="space-between" marginTop={1}>
+          <Box height="1px" marginTop="sm" marginBottom="xs" backgroundColor="#80808033" />
+          <Box flexDirection="row" alignItems="center" justifyContent="space-between" paddingRight="sm">
             <Box flexDirection="row" gap="sm">
               <Button key="details" plain dimColor label="Details" hotkey={hotkey('d')} onPress={() => openPane($, selected.id)} />
               {crashedHere && (
