@@ -42,6 +42,18 @@ export type Pull = {
   title: string
   url: string
   state: 'open' | 'draft' | 'merged' | 'closed'
+  baseRef: string
+  headSha: string
+}
+
+export type Merging = {
+  worktreeId: string
+  number: number
+  title: string
+  baseRef: string
+  sha: string
+  state: string
+  reason: string
 }
 
 export type LogLine = {
@@ -85,6 +97,7 @@ declare module 'claude-code' {
       selected: string | null
       logs: LogLine[]
       busy: string | null
+      merging: Merging | null
     }
   }
 }

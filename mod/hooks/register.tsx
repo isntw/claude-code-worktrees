@@ -19,6 +19,9 @@ const busy = atom({ plugin: 'ccwt-mod', key: 'busy' } as const, null)
 const cursor = atom({ plugin: 'ccwt-mod', key: 'cursor' } as const, null)
 const everything = atom({ plugin: 'ccwt-mod', key: 'everything' } as const, false)
 const minimized = atom({ plugin: 'ccwt-mod', key: 'minimized' } as const, false)
+const merging = atom({ plugin: 'ccwt-mod', key: 'merging' } as const, null)
+
+const BLOCKED = ['dirty', 'blocked', 'draft', 'behind']
 
 type Here = Extract<View, { kind: 'here' }>
 type Server = { origin: string; token: string; dashboard: string }
@@ -26,6 +29,7 @@ type Project = { id: string; name: string }
 type Answer<T> = { data: T; error: null } | { data: null; error: string }
 
 const address = (service: Service) => service.url ?? `http://localhost:${service.port}`
+const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1)
 
 async function reach($: EngineInterface): Promise<Server | null> {
   const home = (await $.env.get('CCWT_HOME')) ?? `${await $.env.get('HOME')}/.ccwt`
@@ -50,12 +54,13 @@ async function call<T>(
   server: Server,
   path: string,
   method: 'GET' | 'POST' = 'GET',
+  payload: unknown = {},
 ): Promise<Answer<T>> {
   const answered = await $.http
     .fetch(`${server.origin}${path}`, {
       method,
       headers: { 'x-ccwt-token': server.token, 'content-type': 'application/json' },
-      body: method === 'POST' ? '{}' : undefined,
+      body: method === 'POST' ? JSON.stringify(payload) : undefined,
     })
     .catch(() => null)
   if (!answered) return { data: null, error: 'ccwt is not answering' }
@@ -293,6 +298,57 @@ function repair($: EngineInterface, worktreeId: string) {
   return act($, worktreeId, 'repair', 'provision')
 }
 
+async function askMerge($: EngineInterface, worktreeId: string) {
+  const current = await read($, view)
+  const server = await reach($)
+  const pull = current?.kind === 'here' ? current.pulls[worktreeId] : undefined
+  if (!server || current?.kind !== 'here' || !pull) return
+
+  await update($, busy, () => `${worktreeId} merge`)
+  const asked = await call<{ state: string; headSha: string; reason: string }>(
+    $,
+    server,
+    `/api/projects/${current.projectId}/pulls/${pull.number}/mergeability`,
+  )
+  await update($, busy, () => null)
+  if (!asked.data) {
+    $.ui.toast(`ccwt: cannot ask GitHub about PR #${pull.number}: ${asked.error}`)
+    return
+  }
+  const { state, headSha, reason } = asked.data
+  await update($, merging, () => ({
+    worktreeId,
+    number: pull.number,
+    title: pull.title,
+    baseRef: pull.baseRef,
+    sha: headSha || pull.headSha,
+    state,
+    reason,
+  }))
+}
+
+async function confirmMerge($: EngineInterface) {
+  const pending = await read($, merging)
+  const current = await read($, view)
+  const server = await reach($)
+  if (!pending || !server || current?.kind !== 'here') return
+
+  await update($, busy, () => `${pending.worktreeId} merging`)
+  const done = await call<{ merged: boolean; message: string }>(
+    $,
+    server,
+    `/api/projects/${current.projectId}/pulls/${pending.number}/merge`,
+    'POST',
+    { method: 'merge', sha: pending.sha },
+  )
+  await update($, busy, () => null)
+  await update($, merging, () => null)
+  const failed = done.error ?? (done.data?.merged ? null : (done.data?.message ?? 'GitHub did not merge it'))
+  $.ui.toast(failed ? `ccwt: PR #${pending.number} was not merged: ${failed}` : `ccwt: merged PR #${pending.number} into ${pending.baseRef}`)
+  local.lastPulls = 0
+  await tick($)
+}
+
 async function openPane($: EngineInterface, worktreeId?: string, service?: string) {
   if (worktreeId) await update($, focus, () => worktreeId)
   if (service) await update($, selected, () => service)
@@ -366,6 +422,12 @@ export const register: Register = (on) => {
     const total = current.rows.length + current.others.length
     const selected = shown.rows.find((row) => row.id === wanted) ?? shown.rows.find((row) => row.id === current.hereId) ?? shown.rows[0]!
     const alerts = attention(shown).filter((alert) => !alert.key.includes('-crashed-'))
+    const pending = await read($, merging)
+    const asking = pending && current.pulls[pending.worktreeId]?.state === 'open' ? pending : null
+    const canMerge = (row: Worktree) => !asking && !row.root && current.pulls[row.id]?.state === 'open'
+    const mergeLabel = (row: Worktree) => (working === `${row.id} merge` ? 'checking...' : `merge #${current.pulls[row.id]!.number}`)
+    const isMerging = asking !== null && working === `${asking.worktreeId} merging`
+    const isBlocked = asking !== null && BLOCKED.includes(asking.state)
     const many = shown.rows.length > 1
     const verbOf = (row: Worktree) => {
       if (row.services.length === 0) return null
@@ -440,9 +502,13 @@ export const register: Register = (on) => {
               <Text mono bold={isTerminal ? true : undefined} weight={isTerminal ? undefined : 'semibold'} wrap="truncate">
                 {isTerminal ? fit(here.name, 32) : here.name}
               </Text>
-              <Text color={paint} dimColor={!paint}>
-                {status.text}
-              </Text>
+              {status.link ? (
+                <Link href={status.link} label={status.text} />
+              ) : (
+                <Text color={paint} dimColor={!paint}>
+                  {status.text}
+                </Text>
+              )}
               {main && main.port !== null && <Link href={address(main)} label={`:${main.port}`} />}
               {others.length > 0 && <Text dimColor>+{others.length} more</Text>}
               {up > 0 && <Text color={isCells ? HUE.success : 'success'}>{up} up</Text>}
@@ -498,24 +564,54 @@ export const register: Register = (on) => {
                     </Text>
                   </Box>
                   <Box flexShrink={1} minWidth={0} overflow="hidden">
-                    <Text color={paint} dimColor={!paint} wrap="truncate">
-                      {status.text}
-                    </Text>
+                    {status.link ? (
+                      <Link href={status.link} label={status.text} />
+                    ) : (
+                      <Text color={paint} dimColor={!paint} wrap="truncate">
+                        {status.text}
+                      </Text>
+                    )}
                   </Box>
                   <Box width={7} flexShrink={0}>
                     {main && main.port !== null ? <Link href={address(main)} label={`:${main.port}`} /> : <Text dimColor>-</Text>}
                   </Box>
-                  <Box width={12} flexShrink={0} flexDirection="row" justifyContent="flex-end">
+                  <Box width={shown.rows.some(canMerge) ? 19 : 12} flexShrink={0} flexDirection="row" justifyContent="flex-end" gap="sm">
+                    {canMerge(row) && (
+                      <Button
+                        key={`merge-${row.id}`}
+                        label={working === `${row.id} merge` ? 'Checking...' : 'Merge'}
+                        onPress={() => askMerge($, row.id)}
+                      />
+                    )}
                     {removes ? (
                       <Link href={`${current.dashboard}?worktree=${encodeURIComponent(row.id)}`} label="Remove..." />
                     ) : label && (
-                      <Button key={`act-${row.id}`} label={label[0]!.toUpperCase() + label.slice(1)} onPress={press} />
+                      <Button key={`act-${row.id}`} label={cap(label)} onPress={press} />
                     )}
                   </Box>
                 </Box>
               )
             })}
           </Box>
+          {asking && (
+            <Box flexDirection="column" gap={isCells ? 0.25 : 'xs'} paddingX="sm" paddingTop={isCells ? 0.5 : 'sm'}>
+              <Text>
+                Merge PR #{asking.number} into {asking.baseRef} on GitHub?{' '}
+                <Text mono dimColor>
+                  {asking.title}
+                </Text>
+              </Text>
+              <Text color={isBlocked ? (isCells ? HUE.warning : 'warning') : undefined} dimColor={!isBlocked}>
+                {asking.reason} Nothing in this worktree is stopped or deleted.
+              </Text>
+              <Box flexDirection="row" gap="sm">
+                {!isBlocked && (
+                  <Button key="merge-confirm" variant="primary" label={isMerging ? 'Merging...' : 'Merge'} onPress={() => confirmMerge($)} />
+                )}
+                <Button key="merge-cancel" label="Cancel" onPress={() => update($, merging, () => null)} />
+              </Box>
+            </Box>
+          )}
           <Box marginTop="sm" marginBottom={isCells ? 0.5 : 'sm'}>
             <Svg source={RULE} alt="" height={1} />
           </Box>
@@ -583,9 +679,13 @@ export const register: Register = (on) => {
                   </Text>
                 </Box>
                 <Box width={statusColumn} flexShrink={0}>
-                  <Text color={loud} dimColor={!loud} wrap="truncate">
-                    {fit(status.text, statusColumn)}
-                  </Text>
+                  {status.link ? (
+                    <Link href={status.link} label={fit(status.text, statusColumn)} />
+                  ) : (
+                    <Text color={loud} dimColor={!loud} wrap="truncate">
+                      {fit(status.text, statusColumn)}
+                    </Text>
+                  )}
                 </Box>
                 <Box width={portColumn} flexShrink={0}>
                   {main && main.port !== null ? <Link href={address(main)} label={`:${main.port}`} /> : <Text dimColor>-</Text>}
@@ -599,7 +699,7 @@ export const register: Register = (on) => {
                         key={`act-${row.id}`}
                         plain
                         dimColor={!isSelected}
-                        autoFocus={isSelected ? true : undefined}
+                        autoFocus={isSelected && !asking ? true : undefined}
                         label={label}
                         hotkey={isSelected ? hotkey(key) : undefined}
                         onPress={press}
@@ -610,10 +710,36 @@ export const register: Register = (on) => {
               </Box>
             )
           })}
+          {asking && (
+            <Box flexDirection="column" marginTop={1}>
+              <Text wrap="truncate">
+                Merge PR #{asking.number} into {asking.baseRef} on GitHub? <Text dimColor>{asking.title}</Text>
+              </Text>
+              <Text color={isBlocked ? 'warning' : undefined} dimColor={!isBlocked} wrap="truncate">
+                {asking.reason} Nothing in this worktree is stopped or deleted.
+              </Text>
+              <Box flexDirection="row" gap={2}>
+                {!isBlocked && (
+                  <Button key="merge-confirm" plain label={isMerging ? 'merging...' : 'merge'} hotkey="y" onPress={() => confirmMerge($)} />
+                )}
+                <Button key="merge-cancel" plain dimColor autoFocus label="cancel" hotkey="n" onPress={() => update($, merging, () => null)} />
+              </Box>
+            </Box>
+          )}
           <Text dimColor>{'-'.repeat(Math.max(0, inner))}</Text>
           <Box flexDirection="row" justifyContent="space-between" width={inner}>
             <Box flexDirection="row" gap={2}>
               <Button key="details" plain dimColor label="details" hotkey={hotkey('d')} onPress={() => openPane($, selected.id)} />
+              {canMerge(selected) && (
+                <Button
+                  key="merge"
+                  plain
+                  dimColor
+                  label={mergeLabel(selected)}
+                  hotkey={hotkey('g')}
+                  onPress={() => askMerge($, selected.id)}
+                />
+              )}
               {selected.services.some((one) => one.state === 'crashed') && (
                 <Button
                   key="logs"

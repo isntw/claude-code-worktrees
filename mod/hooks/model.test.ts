@@ -65,13 +65,13 @@ test('a healthy worktree raises nothing', () => {
 test('crashed, unprovisioned and merged each raise one alert', () => {
   const view = here(
     [worktree({ provisioned: false, services: [service({ name: 'api', state: 'crashed', exitCode: 1 })] })],
-    { w1: { number: 57, title: 't', url: 'https://x/57', state: 'merged' } },
+    { w1: { number: 57, title: 't', baseRef: 'main', headSha: 'abc', url: 'https://x/57', state: 'merged' } },
   )
   expect(attention(view).map((alert) => alert.key)).toEqual(['w1-crashed-api', 'w1-unprovisioned', 'w1-merged'])
 })
 
 test('an open or draft pull request raises a notice, a closed one nothing', () => {
-  const pull = (state: Pull['state']) => ({ w1: { number: 62, title: 't', url: 'https://x/62', state } })
+  const pull = (state: Pull['state']) => ({ w1: { number: 62, title: 't', baseRef: 'main', headSha: 'abc', url: 'https://x/62', state } })
   const texts = (state: Pull['state']) => attention(here([worktree({})], pull(state))).map((alert) => alert.text)
   expect(texts('open')).toEqual(['PR #62 open for review'])
   expect(texts('draft')).toEqual(['PR #62 in draft'])
@@ -222,13 +222,13 @@ test('the desktop row says missing files first, then the main service', () => {
 test('a notice takes the status column, the worst first, and a merged worktree at rest offers removal', () => {
   const dev = service({ name: 'dev', port: 3000 })
   const stopped = service({ name: 'dev', port: 3000, state: 'stopped' })
-  const merged = { w1: { number: 78, title: 't', url: 'https://x/78', state: 'merged' as const } }
-  const open = { w1: { number: 62, title: 't', url: 'https://x/62', state: 'open' as const } }
+  const merged = { w1: { number: 78, title: 't', baseRef: 'main', headSha: 'abc', url: 'https://x/78', state: 'merged' as const } }
+  const open = { w1: { number: 62, title: 't', baseRef: 'main', headSha: 'abc', url: 'https://x/62', state: 'open' as const } }
 
-  expect(rowStatus(worktree({ services: [stopped] }), merged)).toEqual({ text: 'PR #78 merged', tone: 'merged', fix: 'remove' })
-  expect(rowStatus(worktree({ services: [dev] }), merged)).toEqual({ text: 'PR #78 merged', tone: 'merged' })
+  expect(rowStatus(worktree({ services: [stopped] }), merged)).toEqual({ text: 'PR #78 merged', tone: 'merged', link: 'https://x/78', fix: 'remove' })
+  expect(rowStatus(worktree({ services: [dev] }), merged)).toEqual({ text: 'PR #78 merged', tone: 'merged', link: 'https://x/78' })
   expect(rowStatus(worktree({ services: [dev] }), open)).toEqual({ text: 'dev up', tone: 'success' })
-  expect(rowStatus(worktree({ services: [stopped] }), open)).toEqual({ text: 'PR #62 open', tone: 'suggestion' })
+  expect(rowStatus(worktree({ services: [stopped] }), open)).toEqual({ text: 'PR #62 open', tone: 'suggestion', link: 'https://x/62' })
   expect(rowStatus(worktree({ services: [service({ name: 'api', state: 'crashed' })] }), merged)).toEqual({ text: 'api crashed', tone: 'error' })
   expect(rowStatus(worktree({ root: true, services: [stopped] }), merged)).toEqual({ text: 'dev stopped', tone: 'dim' })
 

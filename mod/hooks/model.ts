@@ -40,7 +40,7 @@ export function dot(colour: ReturnType<typeof tone>): string {
     : '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><circle cx="4" cy="4" r="3.25" fill="none" stroke="#8a8a85" stroke-width="1.5"/></svg>'
 }
 
-export type RowStatus = { text: string; tone: Tone | 'dim' | 'success'; fix?: 'remove' }
+export type RowStatus = { text: string; tone: Tone | 'dim' | 'success'; fix?: 'remove'; link?: string }
 
 export function rowStatus(row: Worktree, pulls: Here['pulls'] = {}, holders: Here['holders'] = {}): RowStatus {
   if (row.repairing) return { text: `repairing ${row.repairing.done}/${row.repairing.total}`, tone: 'warning' }
@@ -59,8 +59,8 @@ export function rowStatus(row: Worktree, pulls: Here['pulls'] = {}, holders: Her
 
   const live = row.services.some((service) => service.state === 'running' || service.state === 'starting')
   const pull = row.root ? undefined : pulls[row.id]
-  if (pull?.state === 'merged') return { text: `PR #${pull.number} merged`, tone: 'merged', ...(live ? {} : { fix: 'remove' as const }) }
-  if (!live && (pull?.state === 'open' || pull?.state === 'draft')) return { text: `PR #${pull.number} ${pull.state}`, tone: 'suggestion' }
+  if (pull?.state === 'merged') return { text: `PR #${pull.number} merged`, tone: 'merged', link: pull.url, ...(live ? {} : { fix: 'remove' as const }) }
+  if (!live && (pull?.state === 'open' || pull?.state === 'draft')) return { text: `PR #${pull.number} ${pull.state}`, tone: 'suggestion', link: pull.url }
 
   if (!main) return { text: 'no services', tone: 'dim' }
   return { text: `${main.name} ${word(main)}`, tone: tone(main) }
