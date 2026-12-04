@@ -457,7 +457,7 @@ export const register: Register = (on) => {
       const crashedHere = selected.services.find((one) => one.state === 'crashed')
       return (
         <Box flexDirection="column">
-          <Box flexDirection="column" gap="xs">
+          <Box flexDirection="column" gap="sm">
             {shown.rows.map((row) => {
               const main = mainService(row)
               const status = rowStatus(row)
@@ -486,7 +486,7 @@ export const register: Register = (on) => {
                   <Box width={7}>
                     {main && main.port !== null ? <Link href={address(main)} label={`:${main.port}`} /> : <Text dimColor>-</Text>}
                   </Box>
-                  <Box width={12} justifyContent="flex-end">
+                  <Box width={12} flexShrink={0} flexDirection="column" alignItems="stretch">
                     {label && (
                       <Button
                         key={`act-${row.id}`}
