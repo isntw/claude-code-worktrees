@@ -391,7 +391,7 @@ export const register: Register = (on) => {
     const nameColumn = Math.max(CURSOR + 'WORKTREE'.length, Math.min(widest, inner - fixed - (showDashboard ? DASHBOARD : 0)))
     const claimed = new Set<string>()
     const hotkey = (key: string) => {
-      if (claimed.has(key)) return undefined
+      if (e.surface !== 'terminal' || claimed.has(key)) return undefined
       claimed.add(key)
       return key
     }
@@ -402,7 +402,7 @@ export const register: Register = (on) => {
           {list.map((alert) => (
             <Box key={alert.key} flexDirection="row" gap={2}>
               <Text color={alert.tone}>
-                {alert.tone === 'error' || alert.tone === 'warning' ? '! ' : '~ '}
+                {e.surface !== 'terminal' ? '' : alert.tone === 'error' || alert.tone === 'warning' ? '! ' : '~ '}
                 {alert.text}
               </Text>
               {alert.action?.kind === 'repair' && (
@@ -507,7 +507,7 @@ export const register: Register = (on) => {
               )
             })}
           </Box>
-          {alertRows(alerts.filter((alert) => !alert.key.endsWith('-unprovisioned')))}
+          {alertRows(alerts.filter((alert) => !alert.key.endsWith('-unprovisioned') && !alert.key.endsWith('-repairing')))}
           <Box flexDirection="row" alignItems="center" justifyContent="space-between" marginTop={1}>
             <Box flexDirection="row" gap="sm">
               <Button key="details" plain dimColor label="Details" hotkey={hotkey('d')} onPress={() => openPane($, selected.id)} />

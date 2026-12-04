@@ -216,6 +216,7 @@ test('the desktop row says missing files first, then the main service', () => {
   expect(rowStatus(worktree({ services: [dev] }))).toEqual({ text: 'dev up', tone: 'success' })
   expect(rowStatus(worktree({ services: [dev], provisioned: false }))).toEqual({ text: 'files missing', tone: 'warning' })
   expect(rowStatus(worktree({ services: [] }))).toEqual({ text: 'no services', tone: 'dim' })
+  expect(rowStatus(worktree({ services: [dev], repairing: { label: 'node_modules', done: 3718, total: 3740 } }))).toEqual({ text: 'repairing 3718/3740', tone: 'warning' })
 })
 
 test('the dot is filled for a live state and hollow for a stopped one', () => {

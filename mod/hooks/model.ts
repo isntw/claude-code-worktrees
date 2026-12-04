@@ -36,7 +36,7 @@ export function dot(colour: ReturnType<typeof tone>): string {
 }
 
 export function rowStatus(row: Worktree): { text: string; tone: Tone | 'dim' | 'success' } {
-  if (row.repairing) return { text: 'repairing', tone: 'warning' }
+  if (row.repairing) return { text: `repairing ${row.repairing.done}/${row.repairing.total}`, tone: 'warning' }
   if (!row.provisioned) return { text: 'files missing', tone: 'warning' }
   const main = mainService(row)
   if (!main) return { text: 'no services', tone: 'dim' }
