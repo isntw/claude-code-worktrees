@@ -1,7 +1,7 @@
 import { expect, test } from 'claude-code/testing'
 
 import type { Pull, Service, View, Worktree } from '../types'
-import { arrange, attention, clean, bornInSession, contest, fit, mainService, owning, provision, statusText, touchedPath, touchedPathIn } from './model'
+import { arrange, attention, clean, bornInSession, contest, dot, fit, mainService, owning, provision, rowStatus, statusText, tone, touchedPath, touchedPathIn } from './model'
 
 const service = (over: Partial<Service>): Service => ({
   name: 'web',
@@ -209,4 +209,16 @@ test('the provision column says ok, repairing or missing', () => {
   expect(provision(worktree({}))).toEqual({ text: 'ok', tone: 'dim' })
   expect(provision(worktree({ provisioned: false }))).toEqual({ text: 'missing', tone: 'warning' })
   expect(provision(worktree({ provisioned: false, repairing: { label: 'node_modules', done: 1, total: 3 } }))).toEqual({ text: 'running', tone: 'warning' })
+})
+
+test('the desktop row says missing files first, then the main service', () => {
+  const dev = service({ name: 'dev', port: 3000 })
+  expect(rowStatus(worktree({ services: [dev] }))).toEqual({ text: 'dev up', tone: 'success' })
+  expect(rowStatus(worktree({ services: [dev], provisioned: false }))).toEqual({ text: 'files missing', tone: 'warning' })
+  expect(rowStatus(worktree({ services: [] }))).toEqual({ text: 'no services', tone: 'dim' })
+})
+
+test('the dot is filled for a live state and hollow for a stopped one', () => {
+  expect(dot(tone(service({})))).toContain('fill="#3fb27f"')
+  expect(dot(tone(service({ state: 'stopped' })))).toContain('fill="none"')
 })

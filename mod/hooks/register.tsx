@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Holder, LogLine, Pull, Service, View, Worktree } from '../types'
-import { arrange, attention, clean, bornInSession, fit, contest, mainService, owning, provision, statusText, summary, tone, touchedPathIn, uptime, word } from './model'
+import { arrange, attention, clean, bornInSession, dot, fit, contest, mainService, owning, provision, rowStatus, statusText, summary, tone, touchedPathIn, uptime, word } from './model'
 import type { Contest } from './model'
 
 const PANE = 'ccwt'
@@ -396,22 +396,137 @@ export const register: Register = (on) => {
       return key
     }
 
+    const alertRows = (list: typeof alerts) =>
+      list.length > 0 && (
+        <Box flexDirection="column" marginTop={1}>
+          {list.map((alert) => (
+            <Box key={alert.key} flexDirection="row" gap={2}>
+              <Text color={alert.tone}>
+                {alert.tone === 'error' || alert.tone === 'warning' ? '! ' : '~ '}
+                {alert.text}
+              </Text>
+              {alert.action?.kind === 'repair' && (
+                <Button
+                  key={`${alert.key}-repair`}
+                  plain
+                  label={working === `${alert.worktreeId} repair` ? 'repairing...' : 'repair'}
+                  hotkey={hotkey('p')}
+                  onPress={() => repair($, alert.worktreeId)}
+                />
+              )}
+              {alert.link && <Link href={alert.link} label="open" />}
+            </Box>
+          ))}
+        </Box>
+      )
+    const isTerminal = e.surface === 'terminal'
+
     if (await read($, minimized)) {
       const services = shown.rows.flatMap((row) => row.services)
       const up = services.filter((one) => one.state === 'running').length
       const crashed = services.filter((one) => one.state === 'crashed').length
+      const framed = isTerminal ? ({ borderStyle: 'round', borderDimColor: true, paddingX: 1 } as const) : {}
       return (
         <Box flexDirection="column">
-          <Box flexDirection="row" borderStyle="round" borderDimColor paddingX={1} justifyContent="space-between">
+          <Box flexDirection="row" {...framed} justifyContent="space-between">
             <Box flexDirection="row" gap={2}>
               <Text dimColor>ccwt . {current.projectName}</Text>
               <Text dimColor>{shown.rows.length === 1 ? '1 worktree' : `${shown.rows.length} worktrees`}</Text>
               {up > 0 && <Text color="success">{up} up</Text>}
               {crashed > 0 && <Text color="error">{crashed} crashed</Text>}
               {alerts.length > 0 && <Text color="warning">{alerts.length === 1 ? '1 alert' : `${alerts.length} alerts`}</Text>}
-              <Button key="restore" plain dimColor label="expand" hotkey={hotkey('m')} autoFocus onPress={() => update($, minimized, () => false)} />
+              <Button
+                key="restore"
+                plain
+                dimColor
+                label={isTerminal ? 'expand' : 'Expand'}
+                hotkey={hotkey('m')}
+                autoFocus={isTerminal ? true : undefined}
+                onPress={() => update($, minimized, () => false)}
+              />
             </Box>
-            <Link href={current.dashboard} label="dashboard" />
+            <Link href={current.dashboard} label={isTerminal ? 'dashboard' : 'Dashboard'} />
+          </Box>
+          {below}
+        </Box>
+      )
+    }
+
+    if (e.surface !== 'terminal') {
+      const { Svg } = $.ui.resolve(e)
+      const crashedHere = selected.services.find((one) => one.state === 'crashed')
+      return (
+        <Box flexDirection="column">
+          <Box flexDirection="column" gap="xs">
+            {shown.rows.map((row) => {
+              const main = mainService(row)
+              const status = rowStatus(row)
+              const verb = verbOf(row)
+              const repairs = !row.provisioned && !row.repairing && verb?.kind !== 'stop'
+              const isUp = main?.state === 'running' || main?.state === 'starting'
+              const isLoud = status.tone === 'error' || status.tone === 'warning'
+              const label = repairs
+                ? working === `${row.id} repair` ? 'Repairing...' : 'Repair'
+                : working === `${row.id} run here` || working === `${row.id} start all`
+                  ? 'Starting...'
+                  : working === `${row.id} stop all`
+                    ? 'Stopping...'
+                    : verb && verb.label[0]!.toUpperCase() + verb.label.slice(1)
+              return (
+                <Box key={`row-${row.id}`} flexDirection="row" alignItems="center" gap="md">
+                  <Svg source={dot(main ? tone(main) : 'dim')} alt={main ? word(main) : 'no services'} width={8} height={8} />
+                  <Box flexGrow={1} minWidth={0}>
+                    <Text mono weight={isUp ? 'semibold' : undefined} dimColor={!isUp} wrap="truncate">
+                      {row.name}
+                    </Text>
+                  </Box>
+                  <Text color={isLoud ? (status.tone as 'error' | 'warning') : undefined} dimColor={!isLoud}>
+                    {status.text}
+                  </Text>
+                  <Box width={7}>
+                    {main && main.port !== null ? <Link href={address(main)} label={`:${main.port}`} /> : <Text dimColor>-</Text>}
+                  </Box>
+                  <Box width={12} justifyContent="flex-end">
+                    {label && (
+                      <Button
+                        key={`act-${row.id}`}
+                        label={label}
+                        onPress={() =>
+                          repairs || !verb
+                            ? repair($, row.id)
+                            : verb.contest
+                              ? runHere($, row.id, verb.contest)
+                              : verb.kind === 'start'
+                                ? startAll($, row.id)
+                                : stopAll($, row.id)
+                        }
+                      />
+                    )}
+                  </Box>
+                </Box>
+              )
+            })}
+          </Box>
+          {alertRows(alerts.filter((alert) => !alert.key.endsWith('-unprovisioned')))}
+          <Box flexDirection="row" alignItems="center" justifyContent="space-between" marginTop={1}>
+            <Box flexDirection="row" gap="sm">
+              <Button key="details" plain dimColor label="Details" hotkey={hotkey('d')} onPress={() => openPane($, selected.id)} />
+              {crashedHere && (
+                <Button key="logs" plain dimColor label="Logs" hotkey={hotkey('l')} onPress={() => openPane($, selected.id, crashedHere.name)} />
+              )}
+              {current.others.length > 0 && (
+                <Button
+                  key="scope"
+                  plain
+                  dimColor
+                  label={isAll ? 'This session' : `Show all ${total}`}
+                  hotkey={hotkey('a')}
+                  onPress={() => update($, everything, (was) => !was)}
+                />
+              )}
+              <Button key="minimize" plain dimColor label="Minimize" hotkey={hotkey('m')} onPress={() => update($, minimized, () => true)} />
+            </Box>
+            <Link href={current.dashboard} label="Dashboard" />
           </Box>
           {below}
         </Box>
@@ -452,19 +567,10 @@ export const register: Register = (on) => {
             return (
               <Box key={`row-${row.id}`} flexDirection="row" gap={GAP}>
                 <Box width={nameColumn} flexShrink={0}>
-                  {e.surface === 'terminal' ? (
-                    <Text bold={isSelected} dimColor={!isSelected} wrap="truncate">
-                      {isSelected ? '> ' : '  '}
-                      {fit(row.name, nameColumn - CURSOR)}
-                    </Text>
-                  ) : (
-                    <Button key={`pick-${row.id}`} plain onPress={() => update($, cursor, () => row.id)}>
-                      <Text bold={isSelected} dimColor={!isSelected}>
-                        {isSelected ? '> ' : '  '}
-                        {fit(row.name, nameColumn - CURSOR)}
-                      </Text>
-                    </Button>
-                  )}
+                  <Text bold={isSelected} dimColor={!isSelected} wrap="truncate">
+                    {isSelected ? '> ' : '  '}
+                    {fit(row.name, nameColumn - CURSOR)}
+                  </Text>
                 </Box>
                 <Box width={stateColumn} flexShrink={0}>
                   <Text color={colour === 'dim' ? undefined : colour} dimColor={colour === 'dim'}>
@@ -529,30 +635,9 @@ export const register: Register = (on) => {
               />
             )}
             <Button key="minimize" plain dimColor label="minimize" hotkey={hotkey('m')} onPress={() => update($, minimized, () => true)} />
-            {many && e.surface === 'terminal' && <Text dimColor>up/down . enter</Text>}
+            {many && <Text dimColor>up/down . enter</Text>}
           </Box>
-          {alerts.length > 0 && (
-            <Box flexDirection="column" marginTop={1}>
-              {alerts.map((alert) => (
-                <Box key={alert.key} flexDirection="row" gap={2}>
-                  <Text color={alert.tone}>
-                    {alert.tone === 'error' || alert.tone === 'warning' ? '! ' : '~ '}
-                    {alert.text}
-                  </Text>
-                  {alert.action?.kind === 'repair' && (
-                    <Button
-                      key={`${alert.key}-repair`}
-                      plain
-                      label={working === `${alert.worktreeId} repair` ? 'repairing...' : 'repair'}
-                      hotkey={hotkey('p')}
-                      onPress={() => repair($, alert.worktreeId)}
-                    />
-                  )}
-                  {alert.link && <Link href={alert.link} label="open" />}
-                </Box>
-              ))}
-            </Box>
-          )}
+          {alertRows(alerts)}
         </Box>
         {below}
       </Box>
