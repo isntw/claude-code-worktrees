@@ -520,8 +520,7 @@ export const register: Register = (on) => {
               )
             })}
           </Box>
-          <Box height="1px" marginTop="sm" marginBottom="xs" backgroundColor="#80808033" />
-          <Box flexDirection="row" alignItems="center" justifyContent="space-between" paddingRight="sm">
+          <Box flexDirection="row" alignItems="center" justifyContent="space-between" paddingRight="sm" marginTop="sm">
             <Box flexDirection="row" gap="sm">
               <Button key="details" plain dimColor label="Details" hotkey={hotkey('d')} onPress={() => openPane($, selected.id)} />
               {crashedHere && (
