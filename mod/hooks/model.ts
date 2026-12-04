@@ -26,6 +26,9 @@ export function tone(service: Service): Tone | 'dim' | 'success' {
   return 'dim'
 }
 
+export const RULE =
+  '<svg xmlns="http://www.w3.org/2000/svg" width="4000" height="1" viewBox="0 0 4000 1" preserveAspectRatio="none"><rect width="4000" height="1" fill="#80808040"/></svg>'
+
 const DOT = { success: '#3fb27f', warning: '#d9a21b', error: '#e5534b' } as const
 
 export function dot(colour: ReturnType<typeof tone>): string {

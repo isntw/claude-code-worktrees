@@ -2,7 +2,7 @@ import { atom, read, update } from 'claude-code'
 import type { EngineInterface, Register } from 'claude-code'
 
 import type { Holder, LogLine, Pull, Service, View, Worktree } from '../types'
-import { arrange, attention, clean, bornInSession, dot, fit, contest, mainService, owning, provision, rowStatus, statusText, summary, tone, touchedPathIn, uptime, word } from './model'
+import { RULE, arrange, attention, clean, bornInSession, dot, fit, contest, mainService, owning, provision, rowStatus, statusText, summary, tone, touchedPathIn, uptime, word } from './model'
 import type { Contest } from './model'
 
 const PANE = 'ccwt'
@@ -457,7 +457,7 @@ export const register: Register = (on) => {
       const crashedHere = selected.services.find((one) => one.state === 'crashed')
       return (
         <Box flexDirection="column">
-          <Box flexDirection="column" gap="xs">
+          <Box flexDirection="column">
             {shown.rows.map((row) => {
               const main = mainService(row)
               const status = rowStatus(row, current.pulls, current.holders)
@@ -480,7 +480,9 @@ export const register: Register = (on) => {
                   alignItems="center"
                   gap="md"
                   paddingX="sm"
-                  paddingY="xs"
+                  paddingY="sm"
+                  borderStyle="round"
+                  borderColor="#00000000"
                   backgroundColor={row.id === current.hereId ? '#8080801f' : undefined}
                 >
                   <Svg source={dot(main ? tone(main) : 'dim')} alt={main ? word(main) : 'no services'} width={8} height={8} />
@@ -497,7 +499,7 @@ export const register: Register = (on) => {
                   <Box width={7}>
                     {main && main.port !== null ? <Link href={address(main)} label={`:${main.port}`} /> : <Text dimColor>-</Text>}
                   </Box>
-                  <Box width={12} flexShrink={0} flexDirection="column" alignItems={removes ? 'center' : 'stretch'}>
+                  <Box width={12} flexShrink={0} flexDirection="column" alignItems="flex-end">
                     {removes ? (
                       <Link href={`${current.dashboard}?worktree=${encodeURIComponent(row.id)}`} label="Remove..." />
                     ) : label && (
@@ -520,7 +522,10 @@ export const register: Register = (on) => {
               )
             })}
           </Box>
-          <Box flexDirection="row" alignItems="center" justifyContent="space-between" paddingRight="sm" marginTop="sm">
+          <Box marginTop="sm" marginBottom="sm">
+            <Svg source={RULE} alt="" height={1} />
+          </Box>
+          <Box flexDirection="row" alignItems="center" justifyContent="space-between" paddingRight="sm">
             <Box flexDirection="row" gap="sm">
               <Button key="details" plain dimColor label="Details" hotkey={hotkey('d')} onPress={() => openPane($, selected.id)} />
               {crashedHere && (
