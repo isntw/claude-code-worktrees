@@ -26,6 +26,23 @@ export function tone(service: Service): Tone | 'dim' | 'success' {
   return 'dim'
 }
 
+const DOT = { success: '#3fb27f', warning: '#d9a21b', error: '#e5534b' } as const
+
+export function dot(colour: ReturnType<typeof tone>): string {
+  const fill = colour === 'success' || colour === 'warning' || colour === 'error' ? DOT[colour] : null
+  return fill
+    ? `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><circle cx="4" cy="4" r="4" fill="${fill}"/></svg>`
+    : '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 8 8"><circle cx="4" cy="4" r="3.25" fill="none" stroke="#8a8a85" stroke-width="1.5"/></svg>'
+}
+
+export function rowStatus(row: Worktree): { text: string; tone: Tone | 'dim' | 'success' } {
+  if (row.repairing) return { text: 'repairing', tone: 'warning' }
+  if (!row.provisioned) return { text: 'files missing', tone: 'warning' }
+  const main = mainService(row)
+  if (!main) return { text: 'no services', tone: 'dim' }
+  return { text: `${main.name} ${word(main)}`, tone: tone(main) }
+}
+
 export function provision(row: Worktree): { text: string; tone: Tone | 'dim' } {
   if (row.repairing) return { text: 'running', tone: 'warning' }
   if (!row.provisioned) return { text: 'missing', tone: 'warning' }
