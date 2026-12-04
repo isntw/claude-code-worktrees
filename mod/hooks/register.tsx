@@ -486,7 +486,7 @@ export const register: Register = (on) => {
                   alignItems="center"
                   gap="md"
                   paddingX="sm"
-                  paddingY="sm"
+                  paddingY={isCells ? 0.25 : 'sm'}
                   borderStyle="round"
                   borderColor="#00000000"
                   backgroundColor={row.id === current.hereId ? '#8080801f' : undefined}
